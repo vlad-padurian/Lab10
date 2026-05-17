@@ -1,0 +1,208 @@
+#include <iostream>
+#include <thread>
+#include <mutex>
+#include <queue>
+#include <condition_variable>
+#include <chrono>
+
+using namespace std;
+
+int counter = 0;
+mutex counterMutex;
+
+
+class SafeQueue {
+private:
+    queue<int> q;
+    mutex mtx;
+    condition_variable notFull;
+    condition_variable notEmpty;
+    int maxSize;
+
+public:
+    SafeQueue(int size) {
+        maxSize = size;
+    }
+
+    void enqueue(int value) {
+        unique_lock<mutex> lock(mtx);
+
+        notFull.wait(lock, [this]() {
+            return q.size() < maxSize;
+        });
+
+        q.push(value);
+        cout << "Producer added: " << value << endl;
+
+        notEmpty.notify_one();
+    }
+
+    int dequeue() {
+        unique_lock<mutex> lock(mtx);
+
+        notEmpty.wait(lock, [this]() {
+            return !q.empty();
+        });
+
+        int value = q.front();
+        q.pop();
+
+        cout << "Consumer took: " << value << endl;
+
+        notFull.notify_one();
+
+        return value;
+    }
+};
+
+
+void task1() {
+    cout << "\n===== TASK 1 =====\n";
+
+    auto square = [](int number) {
+        int result = number * number;
+        cout << "Number: " << number << ", square: " << result << endl;
+    };
+
+    thread t1(square, 2);
+    thread t2(square, 5);
+    thread t3(square, 8);
+
+    t1.join();
+    t2.join();
+    t3.join();
+}
+
+
+
+void task2Function(int thread_id) {
+    for (int i = 0; i < thread_id; i++) {
+        counter++;
+        cout << "Thread " << thread_id << ", counter = " << counter << endl;
+    }
+}
+
+void task2() {
+    cout << "\n===== TASK 2: DATA RACE =====\n";
+
+    counter = 0;
+
+    thread t1(task2Function, 3);
+    thread t2(task2Function, 5);
+    thread t3(task2Function, 7);
+
+    t1.join();
+    t2.join();
+    t3.join();
+
+    cout << "Final counter: " << counter << endl;
+}
+
+
+void task3Function(int thread_id) {
+    for (int i = 0; i < thread_id; i++) {
+        counterMutex.lock();
+
+        counter++;
+        cout << "Thread " << thread_id << ", counter = " << counter << endl;
+
+        counterMutex.unlock();
+    }
+}
+
+void task3() {
+    cout << "\n===== TASK 3: MUTEX =====\n";
+
+    counter = 0;
+
+    thread t1(task3Function, 3);
+    thread t2(task3Function, 5);
+    thread t3(task3Function, 7);
+
+    t1.join();
+    t2.join();
+    t3.join();
+
+    cout << "Final counter: " << counter << endl;
+}
+
+
+mutex mutex1;
+mutex mutex2;
+
+void deadlockThread1() {
+    cout << "Thread 1 locked mutex1\n";
+    mutex1.lock();
+
+    this_thread::sleep_for(chrono::milliseconds(100));
+
+    cout << "Thread 1 is waiting for mutex2\n";
+    mutex2.lock();
+
+    cout << "Thread 1 got both mutexes\n";
+
+    mutex2.unlock();
+    mutex1.unlock();
+}
+
+void deadlockThread2() {
+    cout << "Thread 2 locked mutex2\n";
+    mutex2.lock();
+
+    this_thread::sleep_for(chrono::milliseconds(100));
+
+    cout << "Thread 2 is waiting for mutex1\n";
+    mutex1.lock();
+
+    cout << "Thread 2 got both mutexes\n";
+
+    mutex1.unlock();
+    mutex2.unlock();
+}
+
+void task4() {
+    cout << "\n===== TASK 4: DEADLOCK =====\n";
+    cout << "WARNING: this task will freeze because it demonstrates deadlock.\n";
+
+    thread t1(deadlockThread1);
+    thread t2(deadlockThread2);
+
+    t1.join();
+    t2.join();
+}
+
+
+void producer(SafeQueue& queue) {
+    for (int i = 1; i <= 10; i++) {
+        queue.enqueue(i);
+        this_thread::sleep_for(chrono::milliseconds(200));
+    }
+}
+
+void consumer(SafeQueue& queue) {
+    for (int i = 1; i <= 10; i++) {
+        queue.dequeue();
+        this_thread::sleep_for(chrono::milliseconds(400));
+    }
+}
+
+void task5() {
+    cout << "\n===== TASK 5: PRODUCER-CONSUMER =====\n";
+
+    SafeQueue queue(5);
+
+    thread producerThread(producer, ref(queue));
+    thread consumerThread(consumer, ref(queue));
+
+    producerThread.join();
+    consumerThread.join();
+}
+
+int main() {
+    task1(); 
+    task2();
+    task3();
+  //  task4();
+    task5();
+    return 0;
+}
